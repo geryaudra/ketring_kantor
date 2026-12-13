@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: Notification Service API
+  version: 1.0.0
+  description: >
+    Mengonsumsi event dari Redis Stream `ketring.events` (order.confirmed, order.cancelled,
+    order.rejected, payment.failed; lihat docs/events.md). Pengiriman disimulasikan lewat log.
+servers:
+  - url: http://notification:5000
+security:
+  - internalToken: []
+paths:
+  /v1/notifications:
+    get:
+      summary: Riwayat notifikasi pengguna
+      parameters:
+        - {name: user_id, in: query, required: false, schema: {type: string}}
+      responses:
+        "200": {description: Daftar notifikasi}
+  /v1/reminders/run:
+    post:
+      summary: Kirim pengingat pengantaran hari tertentu (idempoten)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date: {type: string, format: date}
+      responses:
+        "200": {description: Jumlah pengingat terkirim}
+  /v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    internalToken: {type: apiKey, in: header, name: X-Internal-Token}

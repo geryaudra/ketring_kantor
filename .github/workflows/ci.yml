@@ -1,0 +1,41 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [libs/platform_kit, services/gateway, services/catalog, services/order, services/payment, services/notification, services/recommendation]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check ${{ matrix.unit }}
+      - name: Tes unit + cakupan
+        working-directory: ${{ matrix.unit }}
+        run: python -m pytest tests -p no:cacheprovider --cov=. --cov-report=term-missing:skip-covered
+
+  e2e:
+    needs: lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements-dev.txt
+      - name: Validasi compose
+        run: docker compose config -q
+      - name: Jalankan seluruh sistem (satu perintah)
+        run: docker compose up --build -d --wait
+      - name: Tes E2E + chaos
+        run: make e2e
+      - name: Log bila gagal
+        if: failure()
+        run: docker compose logs --tail=100
+      - run: docker compose down -v

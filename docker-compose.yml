@@ -1,0 +1,86 @@
+# Satu perintah:  docker compose up --build
+# Nilai bawaan ${VAR:-...} hanya untuk demo lokal; untuk selain itu salin .env.example ke .env.
+name: ketring-kantor
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis_data:/data]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10}
+    networks: [backend]
+
+  gateway:   # satu-satunya yang dipublikasikan ke host
+    build: {context: ., dockerfile: services/gateway/Dockerfile}
+    ports: ["8000:5000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      GATEWAY_USERS: ${GATEWAY_USERS:-budi:employee:2ebd5ec08e0dd9dd:68b49334ca06c9dd82db0eed34fbd35a575b9aa4c5c42d1d02ac25569999cbb1;sari:employee:7bf511359a41fc0f:006251aef80f245b9847cf242a6008341960e4978306dff718c701fa1c54a2ee;admin:admin:3df5a9f298c6ca61:af639fcc54258d53b665bdb45fc512f397410aa205b3d5da397f2a66e32f5166}
+      APP_FAKE_TODAY: ${APP_FAKE_TODAY:-}
+    depends_on:
+      catalog: {condition: service_healthy}
+      order: {condition: service_healthy}
+      notification: {condition: service_healthy}
+      recommendation: {condition: service_healthy}
+    networks: [backend, frontend]
+
+  catalog:
+    build: {context: ., dockerfile: services/catalog/Dockerfile}
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      CATALOG_DB_PATH: /data/catalog.db
+    volumes: [catalog_data:/data]
+    networks: [backend]
+
+  order:
+    build: {context: ., dockerfile: services/order/Dockerfile}
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      ORDER_DB_PATH: /data/order.db
+      REDIS_URL: redis://redis:6379/0
+      APP_FAKE_TODAY: ${APP_FAKE_TODAY:-}
+    volumes: [order_data:/data]
+    depends_on:
+      redis: {condition: service_healthy}
+      catalog: {condition: service_healthy}
+      payment: {condition: service_healthy}
+    networks: [backend]
+
+  payment:
+    build: {context: ., dockerfile: services/payment/Dockerfile}
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      PAYMENT_DB_PATH: /data/payment.db
+      PAYMENT_FAIL_RATE: ${PAYMENT_FAIL_RATE:-0}
+    volumes: [payment_data:/data]
+    networks: [backend]
+
+  notification:
+    build: {context: ., dockerfile: services/notification/Dockerfile}
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      NOTIFICATION_DB_PATH: /data/notification.db
+      REDIS_URL: redis://redis:6379/0
+    volumes: [notification_data:/data]
+    depends_on:
+      redis: {condition: service_healthy}
+    networks: [backend]
+
+  recommendation:
+    build: {context: ., dockerfile: services/recommendation/Dockerfile}
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      MODEL_PATH: /srv/app/models/recommender-v1.json
+    networks: [backend]
+
+# 'backend' internal: layanan hanya dapat dijangkau lewat gateway
+networks:
+  frontend: {}
+  backend: {internal: true}
+
+volumes:
+  redis_data:
+  catalog_data:
+  order_data:
+  payment_data:
+  notification_data:

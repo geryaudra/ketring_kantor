@@ -1,0 +1,165 @@
+openapi: 3.0.3
+info:
+  title: Ketring Kantor - Gateway (BFF) API
+  version: 1.0.0
+  description: >
+    Satu-satunya pintu masuk publik. Autentikasi token JWT (Bearer), perutean ke layanan internal,
+    dan endpoint komposit (dashboard, saran menu mingguan). API berversi di prefix /api/v1;
+    perubahan yang tidak kompatibel masuk ke /api/v2 dengan masa deprecation minimal satu rilis (lihat docs/api-versioning.md).
+servers:
+  - url: http://localhost:8000
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Tukar username/password dengan token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string}
+      responses:
+        "200": {description: Token akses}
+        "401": {description: Kredensial salah}
+  /api/v1/menus:
+    get:
+      summary: Daftar menu
+      parameters:
+        - {name: tag, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Menu}
+        "401": {description: Tanpa token}
+  /api/v1/availability:
+    get:
+      summary: Sisa kuota semua menu pada satu hari kerja
+      parameters:
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Ketersediaan}
+  /api/v1/orders:
+    post:
+      summary: Buat pesanan ketring mingguan (Saga) untuk 1-5 hari kerja
+      parameters:
+        - {name: Idempotency-Key, in: header, required: false, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateOrder"}
+      responses:
+        "201": {description: Pesanan CONFIRMED}
+        "402": {description: Pembayaran gagal, stok dikompensasi}
+        "409": {description: Stok tidak tersedia}
+        "422": {description: Validasi gagal}
+        "503": {description: Layanan hilir tidak tersedia}
+    get:
+      summary: Pesanan milik saya
+      responses:
+        "200": {description: Daftar}
+  /api/v1/orders/{order_id}:
+    get:
+      summary: Detail pesanan dan jejak Saga
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Pesanan}
+        "404": {description: Tidak ditemukan}
+  /api/v1/orders/{order_id}/cancel:
+    post:
+      summary: Batalkan pesanan (maksimal H-1)
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Dibatalkan}
+        "409": {description: Tidak dapat dibatalkan}
+  /api/v1/schedule:
+    get:
+      summary: Kalender pengantaran Senin-Jumat saya
+      parameters:
+        - {name: week_start, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Jadwal 5 hari}
+  /api/v1/notifications:
+    get:
+      summary: Notifikasi saya
+      responses:
+        "200": {description: Daftar}
+  /api/v1/dashboard:
+    get:
+      summary: "Komposit: jadwal minggu ini + rekomendasi menu + notifikasi dalam satu respons"
+      parameters:
+        - {name: week_start, in: query, required: false, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Dashboard; bagian yang gagal tercantum di `degraded`}
+  /api/v1/weekly-plan/suggest:
+    get:
+      summary: "Komposit: saran menu Senin-Jumat (AI, dengan fallback) beserta sisa kuota per hari"
+      parameters:
+        - {name: week_start, in: query, required: false, schema: {type: string, format: date}}
+        - {name: vegetarian, in: query, required: false, schema: {type: boolean}}
+        - {name: exclude_tags, in: query, required: false, schema: {type: string}, description: "dipisah koma"}
+      responses:
+        "200": {description: Rencana 5 hari}
+        "422": {description: Tidak ada menu cocok}
+        "503": {description: Katalog tidak tersedia}
+  /api/v1/admin/kitchen:
+    get:
+      summary: Rekap produksi harian untuk UMKM (admin)
+      parameters:
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Rekap}
+        "403": {description: Bukan admin}
+  /ready:
+    get:
+      summary: Kesiapan gateway beserta status layanan hilir dan circuit breaker
+      security: []
+      responses:
+        "200": {description: Semua layanan sehat}
+        "503": {description: Sebagian layanan tidak sehat}
+  /api/v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      security: []
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    CreateOrder:
+      type: object
+      required: [delivery_address, payment_method, lines]
+      properties:
+        company_name: {type: string}
+        delivery_address: {type: string}
+        payment_method: {type: string, enum: [qris, virtual_account, credit_card, simulate_fail]}
+        lines:
+          type: array
+          items:
+            type: object
+            required: [date, menu_id, time_slot]
+            properties:
+              date: {type: string, format: date}
+              menu_id: {type: integer}
+              qty: {type: integer, minimum: 1, maximum: 10}
+              time_slot: {type: string, enum: ["11:30-12:00", "12:00-12:30", "12:30-13:00"]}

@@ -1,0 +1,114 @@
+openapi: 3.0.3
+info:
+  title: Catalog Service API
+  version: 1.0.0
+  description: Menu, harga, kuota harian, dan reservasi stok per tanggal pengantaran. Hanya dipanggil oleh Order Service dan Gateway.
+servers:
+  - url: http://catalog:5000
+security:
+  - internalToken: []
+paths:
+  /v1/menus:
+    get:
+      summary: Daftar menu aktif
+      parameters:
+        - {name: tag, in: query, schema: {type: string}}
+      responses:
+        "200": {description: Daftar menu}
+  /v1/menus/{menu_id}:
+    get:
+      summary: Detail menu
+      parameters:
+        - {name: menu_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200": {description: Menu}
+        "404": {description: Tidak ditemukan}
+  /v1/availability:
+    get:
+      summary: Ketersediaan kuota semua menu pada satu hari kerja
+      parameters:
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Ketersediaan}
+        "400": {description: Tanggal tidak valid}
+        "422": {description: Bukan hari kerja}
+  /v1/quote:
+    post:
+      summary: Harga resmi dan pengecekan stok (baca saja)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Items"}
+      responses:
+        "200": {description: Harga per item}
+        "409": {description: Stok tidak cukup}
+  /v1/stock/reserve:
+    post:
+      summary: Reservasi stok atomik dan idempoten per order_id (langkah Saga)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, items]
+              properties:
+                order_id: {type: string}
+                items: {$ref: "#/components/schemas/Items/properties/items"}
+      responses:
+        "201": {description: Direservasi}
+        "200": {description: Replay idempoten}
+        "409": {description: Stok tidak cukup atau sudah dilepas}
+  /v1/stock/release:
+    post:
+      summary: Compensating transaction, melepas reservasi (idempoten)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id]
+              properties:
+                order_id: {type: string}
+      responses:
+        "200": {description: Dilepas}
+  /v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik format Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+  schemas:
+    Items:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [menu_id, date, qty]
+            properties:
+              menu_id: {type: integer}
+              date: {type: string, format: date}
+              qty: {type: integer, minimum: 1}

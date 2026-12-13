@@ -1,0 +1,87 @@
+openapi: 3.0.3
+info:
+  title: Recommendation AI Service API
+  version: 1.0.0
+  description: >
+    Rekomendasi menu dan rencana menu 5 hari kerja dengan model statistik ringan (berkas JSON berversi).
+    Stateless: riwayat dan kandidat dikirim oleh pemanggil (gateway), layanan tidak menyimpan data pengguna.
+    Keterbatasan model dikembalikan pada setiap respons (field `limitations`).
+servers:
+  - url: http://recommendation:5000
+security:
+  - internalToken: []
+paths:
+  /v1/model:
+    get:
+      summary: Metadata model terpasang dan keterbatasannya
+      responses:
+        "200": {description: Metadata}
+        "503": {description: Model belum termuat}
+  /v1/recommendations/menu:
+    post:
+      summary: Peringkat menu untuk pengguna
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecommendRequest"}
+      responses:
+        "200": {description: Daftar menu berperingkat}
+        "422": {description: Kandidat kosong}
+        "503": {description: Model belum termuat}
+  /v1/recommendations/weekly-plan:
+    post:
+      summary: Rencana menu Senin-Jumat yang bervariasi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecommendRequest"}
+      responses:
+        "200": {description: Rencana 5 hari}
+        "422": {description: Kandidat kosong}
+        "503": {description: Model belum termuat}
+  /v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    internalToken: {type: apiKey, in: header, name: X-Internal-Token}
+  schemas:
+    RecommendRequest:
+      type: object
+      required: [candidates]
+      properties:
+        history: {type: array, items: {type: integer}, description: ID menu yang pernah dipesan (terbaru di akhir)}
+        limit: {type: integer, minimum: 1, maximum: 20}
+        preferences:
+          type: object
+          properties:
+            exclude_tags: {type: array, items: {type: string}}
+            require_tags: {type: array, items: {type: string}}
+            max_price: {type: integer}
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              category: {type: string}
+              price: {type: integer}
+              tags: {type: array, items: {type: string}}

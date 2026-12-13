@@ -1,0 +1,12 @@
+# Pemilik layanan (MOD 5.6, Hukum Conway): ubah NAMA di bawah menjadi akun GitHub anggota kelompok
+/services/gateway/        @anggota-a
+/contracts/               @anggota-a
+/docs/adr/                @anggota-a
+/services/catalog/        @anggota-b
+/services/order/          @anggota-b
+/services/payment/        @anggota-b
+/services/notification/   @anggota-b
+/services/recommendation/ @anggota-c
+/docker-compose.yml       @anggota-c
+/.github/                 @anggota-c
+/libs/platform_kit/       @anggota-c

@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: Payment Service API (simulasi)
+  version: 1.0.0
+  description: Simulasi pembayaran dan pengembalian dana. Tidak memproses uang sungguhan.
+servers:
+  - url: http://payment:5000
+security:
+  - internalToken: []
+paths:
+  /v1/payments:
+    post:
+      summary: Tagih pembayaran (idempoten per order_id)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, amount, method]
+              properties:
+                order_id: {type: string}
+                user_id: {type: string}
+                amount: {type: integer, minimum: 1, description: Rupiah}
+                method: {type: string, enum: [qris, virtual_account, credit_card, simulate_fail]}
+      responses:
+        "201": {description: PAID}
+        "200": {description: Replay idempoten (sudah PAID)}
+        "402": {description: FAILED (galat bisnis, jangan di-retry)}
+        "400": {description: Permintaan tidak valid}
+  /v1/payments/{order_id}:
+    get:
+      summary: Status pembayaran
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Pembayaran}
+        "404": {description: Tidak ada}
+  /v1/payments/{order_id}/refund:
+    post:
+      summary: Compensating transaction, kembalikan dana (idempoten)
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: REFUNDED atau NOT_REFUNDABLE}
+  /v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    internalToken: {type: apiKey, in: header, name: X-Internal-Token}

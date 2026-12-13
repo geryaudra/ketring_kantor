@@ -1,0 +1,112 @@
+openapi: 3.0.3
+info:
+  title: Order Service API
+  version: 1.0.0
+  description: >
+    Pesanan ketring mingguan untuk pekerja kantoran (pengantaran Senin-Jumat) dan orkestrator Saga
+    (pesanan -> reservasi stok -> pembayaran -> konfirmasi; kompensasi bila gagal).
+servers:
+  - url: http://order:5000
+security:
+  - internalToken: []
+paths:
+  /v1/orders:
+    post:
+      summary: Buat pesanan mingguan (menjalankan Saga)
+      parameters:
+        - {name: X-User-Id, in: header, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, required: false, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateOrder"}
+      responses:
+        "201": {description: CONFIRMED}
+        "200": {description: Replay idempoten}
+        "402": {description: Pembayaran gagal; stok dikompensasi}
+        "409": {description: Stok tidak tersedia}
+        "422": {description: Validasi gagal (hari kerja, minggu sama, H-1, slot)}
+        "503": {description: Katalog atau Pembayaran tidak tersedia}
+    get:
+      summary: Daftar pesanan pengguna
+      responses:
+        "200": {description: Daftar pesanan}
+  /v1/orders/{order_id}:
+    get:
+      summary: Detail pesanan beserta jejak Saga
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Pesanan}
+        "404": {description: Tidak ditemukan atau bukan milik pengguna}
+  /v1/orders/{order_id}/cancel:
+    post:
+      summary: Batalkan pesanan (refund + lepas stok), maksimal H-1 sebelum pengantaran pertama
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Dibatalkan}
+        "202": {description: Kompensasi tertunda}
+        "409": {description: Status tidak valid atau jendela pembatalan tertutup}
+  /v1/schedule:
+    get:
+      summary: Kalender pengantaran Senin-Jumat milik pengguna
+      parameters:
+        - {name: week_start, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Jadwal 5 hari}
+  /v1/kitchen/daily:
+    get:
+      summary: Rekap produksi harian (admin)
+      parameters:
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        "200": {description: Rekap}
+        "403": {description: Bukan admin}
+  /v1/admin/reconcile:
+    post:
+      summary: Ulangi kompensasi yang tertunda (admin)
+      responses:
+        "200": {description: Jumlah pesanan terekonsiliasi}
+  /v1/openapi.yaml:
+    get:
+      summary: Dokumen kontrak ini
+      responses:
+        "200": {description: YAML}
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /metrics:
+    get:
+      summary: Metrik Prometheus
+      security: []
+      responses:
+        "200": {description: teks}
+components:
+  securitySchemes:
+    internalToken: {type: apiKey, in: header, name: X-Internal-Token}
+  schemas:
+    CreateOrder:
+      type: object
+      required: [delivery_address, payment_method, lines]
+      properties:
+        company_name: {type: string}
+        delivery_address: {type: string}
+        payment_method: {type: string, enum: [qris, virtual_account, credit_card, simulate_fail]}
+        week_start: {type: string, format: date, description: Opsional, harus Senin}
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items:
+            type: object
+            required: [date, menu_id, time_slot]
+            properties:
+              date: {type: string, format: date, description: Senin-Jumat, minimal H-1}
+              menu_id: {type: integer}
+              qty: {type: integer, minimum: 1, maximum: 10, default: 1}
+              time_slot: {type: string, enum: ["11:30-12:00", "12:00-12:30", "12:30-13:00"]}
