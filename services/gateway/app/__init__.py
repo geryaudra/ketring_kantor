@@ -40,6 +40,20 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.update(cfg)
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+
+    @app.after_request
+    def add_cors_headers(response):
+        origin = request.headers.get("Origin")
+
+        if origin == "http://localhost:5173":
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Idempotency-Key"
+            response.headers["Access-Control-Max-Age"] = "600"
+            response.headers["Vary"] = "Origin"
+
+        return response
+
     log = init_observability(app, "gateway")  # gateway = tepi publik, tanpa cek token internal
 
     clients = {
